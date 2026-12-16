@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>눈싸움 대난투</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%233182f6'/%3E%3Ccircle cx='32' cy='30' r='16' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <style>
+    html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#cce6ff}
+    .app-shell{width:100%;height:100dvh;display:flex;align-items:center;justify-content:center}
+    .phone-stage{position:relative;width:100%;height:100%;max-width:440px;max-height:920px;overflow:hidden;background:#cfe2f5}
+    .boot-splash{position:absolute;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;background:linear-gradient(180deg,#b8ddff 0%,#e5f3ff 52%,#f8fcff 100%);color:#172d49;font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;transition:opacity .32s ease .12s,visibility .32s ease .12s}
+    .boot-splash.boot-fade-out{opacity:0;visibility:hidden;pointer-events:none}
+    .boot-splash.hidden{display:none!important}
+    .boot-orb{width:80px;height:80px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:40px;background:radial-gradient(circle at 32% 28%,#fff 0%,#e4f1ff 68%,#b9dcff 100%);box-shadow:0 14px 30px rgba(27,100,218,.2),inset 0 -4px 8px rgba(27,100,218,.12);animation:bootBounce 1.15s ease-in-out infinite}
+    .boot-title{margin:0;font-size:26px;font-weight:900;letter-spacing:-.03em;color:#1348a8}
+    .boot-sub{margin:-6px 0 2px;font-size:12.5px;font-weight:700;color:#4c627d}
+    .boot-track{width:min(228px,72%);height:10px;border-radius:999px;background:rgba(27,100,218,.15);overflow:hidden;box-shadow:inset 0 1px 2px rgba(23,45,73,.1)}
+    .boot-fill{height:100%;width:18%;border-radius:999px;background:linear-gradient(90deg,#3b8bff 0%,#1b64da 100%);transition:width .22s ease}
+    .boot-status{margin:0;font-size:12.5px;font-weight:700;color:#334a66;min-height:18px;text-align:center}
+    .boot-retry-btn{display:none;margin-top:4px;border:none;border-radius:12px;background:#1b64da;color:#fff;font-size:13px;font-weight:800;padding:10px 18px;cursor:pointer;font-family:inherit;box-shadow:0 4px 12px rgba(27,100,218,.24)}
+    .boot-retry-btn.visible{display:inline-flex;align-items:center;justify-content:center}
+    @keyframes bootBounce{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-9px) scale(1.04)}}
+  </style>
+  <link rel="stylesheet" href="./styles.css" />
+  <meta name="theme-color" content="#1b64da" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+</head>
+<body>
+  <div class="app-shell">
+    <main class="phone-stage" aria-label="눈싸움 대난투 게임 화면">
+      <canvas id="game-canvas"></canvas>
+      <canvas id="overlay-canvas"></canvas>
+
+      <!-- In-game HUD -->
+      <section id="hud" class="hud hidden" aria-live="polite">
+        <div class="hud-top">
+          <div class="hud-left">
+            <div class="hud-row">
+              <div class="hud-pill" id="hud-primary-pill">🔥 <span id="hud-kills">0</span>킬</div>
+              <div class="hud-pill" id="hud-secondary-pill">⏱️ <span id="hud-time">0:00</span></div>
+            </div>
+            <div class="hud-row">
+              <div class="hud-pill phase" id="hud-phase">Wave 1 · 난투 시작</div>
+            </div>
+            <!-- Crown Rush 30s Hold Progress Bar -->
+            <div id="hud-crown-bar-wrap" class="crown-bar-wrap hidden">
+              <div class="crown-bar-label">
+                <span>👑 내 왕관 <strong id="hud-crown-sec">0.0s</strong> / 30s</span>
+                <span id="hud-crown-rival" class="crown-rival"></span>
+              </div>
+              <div class="crown-bar-track">
+                <div id="hud-crown-fill" class="crown-bar-fill"></div>
+              </div>
+            </div>
+            <div id="map-badge" hidden></div>
+          </div>
+          <div class="hud-right">
+            <div class="hud-controls">
+              <button id="btn-mute" class="icon-btn" type="button" aria-label="소리 켜기/끄기">🔊</button>
+              <button id="btn-pause" class="icon-btn" type="button" aria-label="일시정지">⏸️</button>
+            </div>
+            <!-- TOP 3 plus the player when outside the top three -->
+            <div id="live-board" class="live-board" aria-label="실시간 순위표"></div>
+            <div id="kill-feed" class="kill-feed"></div>
+          </div>
+        </div>
+
+        <div class="hud-bottom">
+          <div class="emote-dock" id="emote-dock" aria-label="감정표현 버튼">
+            <button class="emote-btn" type="button" data-emote="😆" aria-label="웃음 이모트">😆</button>
+            <button class="emote-btn" type="button" data-emote="⛄" aria-label="눈사람 이모트">⛄</button>
+            <button class="emote-btn" type="button" data-emote="🔥" aria-label="불꽃 이모트">🔥</button>
+          </div>
+          <div id="stance-banner" class="stance-banner">드래그 이동 · 멈추면 정조준 &amp; 왕눈덩이!</div>
+        </div>
+      </section>
+
+      <!-- Home screen: Open 3D Stage Lobby + Trophy Progress Bar + 4-Row Floating Dock -->
+      <section id="screen-home" class="overlay overlay-home">
+        <header class="home-header">
+          <div class="profile-bar">
+            <button id="btn-open-trophy-road" class="trophy-pill-btn" type="button" aria-label="트로피 로드 열기">
+              <div class="trophy-pill-top">
+                <span id="home-league-badge">🥉 0 / 30</span>
+                <span id="home-player-name" class="trophy-pill-name">나</span>
+                <span class="trophy-pill-caret">›</span>
+              </div>
+              <div class="trophy-mini-track">
+                <div id="home-trophy-fill" class="trophy-mini-fill" style="width:0%"></div>
+              </div>
+            </button>
+            <div class="header-chips">
+              <button id="btn-open-daily-box" class="mission-chip box-chip" type="button" aria-label="일일 럭키 박스">
+                🎁<span class="chip-label"> 상자</span><span id="daily-box-dot" class="chip-dot"></span>
+              </button>
+              <button id="btn-open-missions" class="mission-chip" type="button" aria-label="오늘의 미션">
+                ⭐ <span id="home-mission-count">0/3</span>
+              </button>
+              <button id="btn-home-mute" class="home-icon-chip" type="button" aria-label="소리 켜기/끄기">🔊</button>
+            </div>
+          </div>
+          <h1 class="game-title">눈싸움 대난투</h1>
+        </header>
+
+        <!-- Open 3D Hero Stage (no enclosing white card!) -->
+        <div class="hero-stage">
+          <div class="hero-stage-row">
+            <button id="btn-skin-prev" class="stage-arrow-btn" type="button" aria-label="이전 보유 코스튬">‹</button>
+            <div id="home-preview-slot" class="preview-slot hero-slot">
+              <canvas id="skin-preview-canvas" width="220" height="220" aria-label="선택한 3D 캐릭터 무대 (드래그로 360도 회전, 탭하여 반응)"></canvas>
+            </div>
+            <button id="btn-skin-next" class="stage-arrow-btn" type="button" aria-label="다음 보유 코스튬">›</button>
+          </div>
+
+          <div class="hero-meta">
+            <button id="btn-open-wardrobe" class="hero-name-chip" type="button">
+              <span id="skin-name-badge">🧥 블루 패딩</span>
+              <span class="hero-chip-sep">·</span>
+              <span class="hero-wardrobe-label">도감 <strong id="home-skin-count">1/20</strong> ›</span>
+            </button>
+            <div id="skin-passive-pill" class="skin-passive-pill">✨ 탄약 자연 회복 +8%</div>
+            <div id="home-next-goal" class="next-goal-pill">❄️ 첫 발자국까지 30🏆 남았어요</div>
+            <div id="home-control-tip" class="control-tip-pill">💡 움직이면 견제 · 멈추면 강력한 정조준!</div>
+          </div>
+        </div>
+
+        <!-- 4-Row Slim Floating Loadout Dock (fixed thumb zone, zero overlap on 320x568) -->
+        <div class="home-dock">
+          <!-- Row 1: Mode Toggle -->
+          <div class="mode-grid dock-mode-grid" role="radiogroup" aria-label="게임 모드 선택">
+            <button id="mode-btn-endless" class="mode-card selected" type="button" data-mode="endless" aria-checked="true">
+              <div class="mode-inline-top">
+                <strong>🔥 무한 대난투</strong>
+                <span class="mode-tag">랭킹</span>
+              </div>
+              <small id="mode-best-endless">최고 0킬</small>
+            </button>
+            <button id="mode-btn-crown" class="mode-card" type="button" data-mode="crown" aria-checked="false">
+              <div class="mode-inline-top">
+                <strong>👑 왕관 쟁탈전</strong>
+                <span class="mode-tag gold">30초</span>
+              </div>
+              <small id="mode-best-crown">왕관을 30초 지켜라!</small>
+            </button>
+          </div>
+
+          <!-- Row 2: Map & Gadget Picker Triggers -->
+          <div class="dock-loadout-row">
+            <button id="btn-open-map-picker" class="dock-select-btn" type="button">
+              <span id="home-map-label">🎲 랜덤 맵</span>
+              <span class="dock-caret">▾</span>
+            </button>
+            <button id="btn-open-gadget-picker" class="dock-select-btn" type="button">
+              <span id="home-gadget-label">❄️ 기본 왕눈</span>
+              <span class="dock-caret">▾</span>
+            </button>
+          </div>
+
+          <!-- Row 3: Primary Play Button -->
+          <button id="btn-start" class="btn btn-primary btn-play-hero" type="button">🔥 무한 대난투 시작</button>
+
+          <!-- Row 4: Lucky Boost + Ranking -->
+          <div class="dock-sub-row">
+            <button id="btn-lucky-start" class="btn-lucky-pill" type="button">
+              🎬 <strong>출발 버프</strong> (방패+스케이트)
+            </button>
+            <button id="btn-home-rank" class="btn btn-secondary btn-rank-compact" type="button">🏆 랭킹</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Trophy Road Modal (with live 3D Pedestal Preview & separated Nickname edit) -->
+      <section id="screen-trophy-road" class="overlay overlay-dim hidden">
+        <div class="card trophy-road-card">
+          <div class="wardrobe-top">
+            <div class="badge-pill">🏆 트로피 로드</div>
+            <button id="btn-trophy-road-close" class="close-x-btn" type="button" aria-label="트로피 로드 닫기">✕</button>
+          </div>
+
+          <div class="trophy-profile-box">
+            <div id="trophy-preview-slot" class="preview-slot small"></div>
+            <div class="trophy-profile-detail">
+              <div class="trophy-name-row">
+                <strong id="trophy-road-name">나</strong>
+                <button id="btn-edit-name" class="btn-nick-edit" type="button" aria-label="닉네임 변경">✏️ 변경</button>
+              </div>
+              <div id="trophy-road-tier-line" class="trophy-tier-line">🥉 브론즈 · 0🏆</div>
+              <div id="trophy-road-shield-line" class="trophy-shield-line hidden"></div>
+              <div class="mission-track">
+                <div id="trophy-road-progress-fill" class="mission-fill" style="width:0%"></div>
+              </div>
+              <div id="trophy-road-next-line" class="trophy-next-line">❄️ 첫 발자국까지 30🏆 남았어요</div>
+            </div>
+          </div>
+
+          <div id="trophy-preview-banner" class="trophy-preview-banner hidden"></div>
+
+          <div id="trophy-road-list" class="trophy-road-list" aria-label="티어 보상 로드맵"></div>
+
+          <button id="btn-trophy-road-play" class="btn btn-primary" type="button">🔥 한 판 더 도전하기</button>
+        </div>
+      </section>
+
+      <!-- Map Picker Panel (opened on user tap) -->
+      <section id="screen-map-picker" class="overlay overlay-dim hidden">
+        <div class="card picker-card">
+          <div class="wardrobe-top">
+            <div class="badge-pill">🗺️ 겨울 아레나 선택</div>
+            <button id="btn-map-picker-close" class="close-x-btn" type="button" aria-label="맵 선택 닫기">✕</button>
+          </div>
+          <p id="map-picker-desc" class="picker-desc">매 판마다 4개 겨울 맵 중 랜덤으로 펼쳐져요!</p>
+          <div id="map-selector" class="map-picker-grid" role="group" aria-label="맵 선택">
+            <button type="button" data-map="" aria-pressed="true">🎲 랜덤</button>
+            <button type="button" data-map="plaza" aria-pressed="false">🏔️ 광장</button>
+            <button type="button" data-map="ice_lake" aria-pressed="false">⛸️ 얼음</button>
+            <button type="button" data-map="fortress" aria-pressed="false">🧱 요새</button>
+            <button type="button" data-map="pine_forest" aria-pressed="false">🌲 설림</button>
+          </div>
+          <button id="btn-map-picker-done" class="btn btn-primary" type="button">선택 완료</button>
+        </div>
+      </section>
+
+      <!-- Mega Snowball Gadget Picker Panel (opened on user tap) -->
+      <section id="screen-gadget-picker" class="overlay overlay-dim hidden">
+        <div class="card picker-card">
+          <div class="wardrobe-top">
+            <div class="badge-pill">💥 왕눈덩이 장착</div>
+            <button id="btn-gadget-picker-close" class="close-x-btn" type="button" aria-label="왕눈덩이 선택 닫기">✕</button>
+          </div>
+          <div id="gadget-selector" class="gadget-picker-grid" role="radiogroup" aria-label="특수 왕눈덩이 선택"></div>
+          <div class="gadget-detail-bar">
+            <p id="gadget-desc-text" class="picker-desc">피해 2 · 넉백 1.8배 · 눈벽 피해 3</p>
+            <button id="btn-trial-gadget" class="btn-mini-blue hidden" type="button">🎬 1판 체험</button>
+          </div>
+          <button id="btn-gadget-picker-done" class="btn btn-primary" type="button">장착 완료</button>
+        </div>
+      </section>
+
+      <!-- 20-Costume Wardrobe & Mission Collection Modal -->
+      <section id="screen-wardrobe" class="overlay overlay-dim hidden">
+        <div class="card wardrobe-card">
+          <div class="wardrobe-top">
+            <div class="badge-pill">🎭 엉뚱 코스튬 도감 <span id="wardrobe-count">1 / 20</span></div>
+            <button id="btn-wardrobe-close" class="close-x-btn" type="button" aria-label="도감 닫기">✕</button>
+          </div>
+
+          <div class="wardrobe-preview-box">
+            <div id="wardrobe-preview-slot" class="preview-slot small"></div>
+            <div class="wardrobe-detail">
+              <strong id="wardrobe-skin-title">🧥 블루 패딩</strong>
+              <div id="wardrobe-skin-passive" class="wardrobe-passive">✨ 탄약 자연 회복 +8%</div>
+              <div id="wardrobe-mission-wrap" class="wardrobe-mission-wrap">
+                <div class="wardrobe-mission-row">
+                  <span id="wardrobe-mission-text">기본 지급</span>
+                  <strong id="wardrobe-mission-ratio">완료</strong>
+                </div>
+                <div class="mission-track">
+                  <div id="wardrobe-mission-fill" class="mission-fill" style="width:100%"></div>
+                </div>
+              </div>
+              <div class="wardrobe-actions">
+                <button id="btn-wardrobe-equip" class="btn-wardrobe-equip" type="button">장착 중 ✓</button>
+                <button id="btn-wardrobe-trial" class="btn-mini-blue hidden" type="button">🎬 1판 체험</button>
+                <button id="btn-wardrobe-ad" class="btn-mini-gold hidden" type="button">🎬 광고 해금</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="wardrobe-tabs" class="wardrobe-tabs" role="tablist"></div>
+          <div id="wardrobe-grid" class="wardrobe-grid"></div>
+        </div>
+      </section>
+
+      <!-- Daily Lucky Box Modal (1 Free + 2 Rewarded Ad/day) -->
+      <section id="screen-daily-box" class="overlay overlay-dim hidden">
+        <div class="card revive-card">
+          <div class="badge-pill" style="background:#fff5d6;color:#b77900">🎁 설원 일일 럭키 박스</div>
+          <div class="daily-box-hero">🎁</div>
+          <h2 style="margin:2px 0 4px;font-size:20px">매일 무료 1회 + 광고 2회!</h2>
+          <p id="daily-box-status" class="game-subtitle" style="margin:0 0 10px;font-size:12.5px">트로피, 칭호 별 또는 랜덤 코스튬 1판 체험권이 나와요</p>
+          <div id="daily-box-reward" class="unlock-banner hidden"></div>
+          <div class="btn-stack" style="margin-top:8px">
+            <button id="btn-daily-box-free" class="btn btn-primary" type="button">🎁 오늘의 무료 상자 열기</button>
+            <button id="btn-daily-box-ad" class="btn btn-gold" type="button">🎬 광고 보고 1번 더 열기 (0/2)</button>
+            <button id="btn-daily-box-close" class="btn btn-ghost" type="button">닫기</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Matchmaking overlay -->
+      <section id="screen-matching" class="overlay overlay-dim hidden">
+        <div class="card match-card">
+          <div id="match-mode-badge" class="badge-pill">🔥 무한 대난투 · 12인 AI 대난투 준비 중</div>
+          <div id="match-count" class="match-count">1 / 12</div>
+          <p id="match-desc" class="game-subtitle" style="margin:0">12인 AI 눈싸움 경기장을 준비하고 있어요...</p>
+          <div id="match-joined-names" class="match-joined-names"></div>
+          <div class="progress-track">
+            <div id="match-progress" class="progress-fill"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause modal -->
+      <section id="screen-pause" class="overlay overlay-dim hidden">
+        <div class="card match-card">
+          <h2 style="margin:0 0 8px;font-size:22px">잠시 멈춤</h2>
+          <p class="game-subtitle" style="margin:0 0 18px">언제든 홈으로 나갈 수 있어요</p>
+          <div class="btn-stack">
+            <button id="btn-resume" class="btn btn-primary" type="button">계속하기</button>
+            <button id="btn-quit" class="btn btn-ghost" type="button">홈으로 나가기</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Optional 1-time Rewarded Ad Revive Card -->
+      <section id="screen-revive" class="overlay overlay-dim hidden">
+        <div class="card revive-card">
+          <div class="badge-pill" style="background:#fff5d6;color:#b77900">✨ 1판당 1회 찬스</div>
+          <h2 style="margin:4px 0 0;font-size:22px">딱 한 번 더 부활할까요?</h2>
+          <div id="revive-timer" class="revive-timer">5</div>
+          <p id="revive-desc" class="game-subtitle" style="margin:0 0 16px">체력 5칸 + 무적 방패로 바로 이어서 싸워요</p>
+          <div class="btn-stack">
+            <button id="btn-revive-ad" class="btn btn-gold" type="button">🎬 광고 보고 바로 부활하기</button>
+            <button id="btn-revive-skip" class="btn btn-ghost" type="button">그냥 결과 보기</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Result Screen: Sticky Bottom Retry + Inline Promotion Banner + Collapsible Details -->
+      <section id="screen-result" class="overlay overlay-dim hidden">
+        <div class="card result-card result-card-sticky">
+          <div id="result-body" class="result-body">
+            <div id="result-mode-pill" class="badge-pill">🔥 무한 대난투</div>
+            <h2 id="result-rank" class="result-rank">🔥 대난투 종료!</h2>
+            <div id="result-new-best" class="new-best-badge hidden">🎉 신기록 경신!</div>
+            <div id="result-score" class="result-score-big">0킬</div>
+
+            <!-- Inline Trophy Delta + Progress Bar to Next Milestone -->
+            <div class="result-trophy-box">
+              <div id="result-trophy-pill" class="trophy-delta-pill">🏆 +0 트로피 · 🥉 브론즈</div>
+              <div class="result-trophy-track">
+                <div id="result-trophy-fill" class="result-trophy-fill" style="width:0%"></div>
+              </div>
+              <div id="result-trophy-next" class="result-trophy-next">❄️ 첫 발자국까지 30🏆 남았어요</div>
+            </div>
+
+            <!-- Inline Promotion / Milestone Unlock Banner (no extra blocking popup!) -->
+            <div id="result-promo-banner" class="promo-banner hidden"></div>
+
+            <!-- Skin / Gadget / Mission / Trial Return Banner -->
+            <div id="result-unlock-banner" class="unlock-banner hidden"></div>
+
+            <!-- Collapsible Match Details & 12-Player Scoreboard -->
+            <details id="result-details" class="result-details">
+              <summary class="result-details-summary">📊 상세 통계 &amp; 12인 결과표 보기 ▾</summary>
+              <div class="result-details-inner">
+                <div class="stat-list compact">
+                  <div class="stat-row"><span id="stat-label-1">도달 웨이브</span><strong id="stat-val-1">Wave 1</strong></div>
+                  <div class="stat-row"><span id="stat-label-2">최대 연속 처치</span><strong id="stat-val-2">0연속</strong></div>
+                  <div class="stat-row"><span id="stat-label-3">왕눈덩이 명중</span><strong id="stat-val-3">0회</strong></div>
+                  <div class="stat-row"><span id="stat-label-4">생존 시간</span><strong id="stat-val-4">0초</strong></div>
+                </div>
+
+                <div class="scoreboard-box">
+                  <div class="scoreboard-title">📋 이번 매치 12인 결과표</div>
+                  <div id="result-scoreboard" class="scoreboard-list"></div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Always-reachable Sticky Footer (never pushed off-screen on 320x568!) -->
+          <div class="result-footer">
+            <button id="btn-retry" class="btn btn-primary" type="button">🔥 다시 한 판</button>
+            <div class="btn-row-2">
+              <button id="btn-result-home" class="btn btn-ghost" type="button">홈으로</button>
+              <button id="btn-result-rank" class="btn btn-secondary" type="button">🏆 랭킹</button>
+            </div>
+            <button id="btn-result-trophy-ad" class="btn-trophy-ad hidden" type="button">
+              🎬 광고 보고 트로피 2배 받기
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Dual-Tab Leaderboard Modal -->
+      <section id="screen-leaderboard" class="overlay overlay-dim hidden">
+        <div class="card result-card">
+          <div class="badge-pill">🏆 눈싸움 대난투 랭킹</div>
+          <div class="tab-row" role="tablist">
+            <button id="tab-board-endless" class="tab-btn active" type="button" role="tab">🔥 무한 최다킬</button>
+            <button id="tab-board-crown" class="tab-btn" type="button" role="tab">👑 왕관 최단시간</button>
+          </div>
+          <p id="board-sub-hint" class="game-subtitle" style="margin:6px 0 0;font-size:11.5px">내 로컬 최고 기록 기준 순위예요 (앱인토스 연동 시 공식 리더보드 반영)</p>
+          <div id="leaderboard-list" class="board-list"></div>
+          <button id="btn-board-close" class="btn btn-primary" type="button">닫기</button>
+        </div>
+      </section>
+
+      <!-- Daily Missions Modal -->
+      <section id="screen-missions" class="overlay overlay-dim hidden">
+        <div class="card result-card">
+          <div class="badge-pill" style="background:#fff5d6;color:#b77900">⭐ 오늘의 눈싸움 미션</div>
+          <h2 id="missions-title-text" style="margin:4px 0 2px;font-size:19px">🧤 눈골목 루키 (⭐ 0)</h2>
+          <p class="game-subtitle" style="margin:0 0 12px;font-size:12px">미션을 완료해 별을 모으면 칭호가 올라가요!</p>
+          <div id="missions-list" class="mission-list"></div>
+          <button id="btn-missions-close" class="btn btn-primary" type="button">닫기</button>
+        </div>
+      </section>
+
+      <!-- Nickname Edit Modal -->
+      <section id="screen-nickname" class="overlay overlay-dim hidden">
+        <div class="card match-card">
+          <h2 style="margin:0 0 6px;font-size:20px">내 닉네임 변경</h2>
+          <p class="game-subtitle" style="margin:0 0 14px;font-size:12.5px">전장과 랭킹에 표시될 이름 (최대 8자)</p>
+          <input id="input-nickname" class="nick-input" type="text" maxlength="8" placeholder="닉네임 입력" />
+          <div class="btn-stack" style="margin-top:14px">
+            <button id="btn-nick-save" class="btn btn-primary" type="button">저장하기</button>
+            <button id="btn-nick-cancel" class="btn btn-ghost" type="button">취소</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Mock Ad Test Modal (Rewarded Ad preview in local browser) -->
+      <section id="screen-mock-ad" class="overlay overlay-dim hidden">
+        <div class="card revive-card">
+          <div id="mock-ad-badge" class="badge-pill">🧪 보상형 광고 테스트 (로컬 미리보기)</div>
+          <h2 id="mock-ad-title" style="margin:6px 0 4px;font-size:19px">보상형 광고 재생 중...</h2>
+          <p id="mock-ad-status" class="game-subtitle" style="margin:0 0 16px">2초 후 시청 완료 보상을 받을 수 있어요</p>
+          <div class="btn-stack">
+            <button id="btn-mock-ad-complete" class="btn btn-primary" type="button" disabled>시청 완료 (보상 받기)</button>
+            <button id="btn-mock-ad-cancel" class="btn btn-ghost" type="button">중간에 닫기 (보상 없음)</button>
+          </div>
+        </div>
+      </section>
+      <!-- Startup Boot Loading Splash (paints at 0ms before 3D & JS finish initializing) -->
+      <section id="screen-boot" class="boot-splash" role="status" aria-live="polite" aria-label="눈싸움 대난투 로딩 중">
+        <div class="boot-orb" aria-hidden="true">⛄</div>
+        <h2 class="boot-title">눈싸움 대난투</h2>
+        <p class="boot-sub">3D 설원 아레나</p>
+        <div class="boot-track" aria-hidden="true">
+          <div id="boot-progress-fill" class="boot-fill"></div>
+        </div>
+        <p id="boot-status" class="boot-status">설원 리소스 불러오는 중...</p>
+        <button id="btn-boot-retry" class="boot-retry-btn" type="button">다시 불러오기</button>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      window.__SNOWBALL_BOOT_START__ =
+        typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      var retryBtn = document.getElementById('btn-boot-retry');
+      var statusEl = document.getElementById('boot-status');
+      if (retryBtn) {
+        retryBtn.addEventListener('click', function () {
+          window.location.reload();
+        });
+      }
+      function showRecovery(msg) {
+        if (window.__SNOWBALL_BOOT_DONE__) return;
+        if (statusEl) statusEl.textContent = msg;
+        if (retryBtn) retryBtn.classList.add('visible');
+      }
+      window.__SNOWBALL_SHOW_BOOT_RECOVERY__ = showRecovery;
+      window.addEventListener('error', function () {
+        showRecovery('화면을 불러오는 중 문제가 발생했어요. 다시 시도해 주세요.');
+      });
+      setTimeout(function () {
+        showRecovery('불러오는 데 시간이 걸리고 있어요. 잠시 후 다시 시도해 주세요.');
+      }, 9000);
+    })();
+  </script>
+  <script>
+    (function () {
+      function loadApp() {
+        var s = document.createElement('script');
+        s.src = './app.js';
+        s.onerror = function () {
+          if (window.__SNOWBALL_SHOW_BOOT_RECOVERY__) {
+            window.__SNOWBALL_SHOW_BOOT_RECOVERY__('게임 파일을 불러오지 못했어요. 다시 시도해 주세요.');
+          }
+        };
+        document.body.appendChild(s);
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(function () {
+          setTimeout(loadApp, 0);
+        });
+      } else {
+        loadApp();
+      }
+    })();
+  </script>
+<script>
+    if ('serviceWorker' in navigator && !window.ReactNativeWebView && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js').catch(function () {});
+      });
+    }
+  </script>
+</body>
+</html>
